@@ -16,10 +16,17 @@ const COLORS = [['#ffd23f', '#e5383b'], ['#e5383b', '#ffd23f'], ['#2ec4b6', '#1b
 const NAME_KEY = 'climb:name';
 const ROOM = 'MAIN'; // one shared room for the whole site
 
+// Small icons for buttons (labelled with aria-label/title).
+const icon = d => `<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+export const ICON_EXIT = icon('<path d="M10 4H5v16h5M14 8l4 4-4 4M18 12H9"/>');
+const ICON_HOME = icon('<path d="M4 11l8-7 8 7M6 9.5V20h12V9.5"/>');
+const ICON_AGAIN = icon('<path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v5h-5"/>');
+
+
 export function initMultiplayer(g) {
   const {$, esc} = g;
   const T = () => g.T();
-  let code = null, slot = null, room = {meta: null, players: {}}, unwatch = null;
+  let code = null, slot = null, room = {meta: null, players: {}}, unwatch = null, unwatchConn = null;
   let phase = 'idle'; // idle | lobby | playing | results
   let seed = null, tick = null, sentFinish = false, myRun = null;
 
@@ -28,7 +35,9 @@ export function initMultiplayer(g) {
   const me = () => room.players[net.myId()];
   const playerList = () => Object.entries(room.players).map(([id, p]) => ({id, ...p})).sort((a, b) => a.slot - b.slot);
   const endAt = () => (room.meta?.startAt || 0) + DURATION;
-  const allDone = () => playerList().every(p => p.done);
+  const active = () => playerList().filter(p => !net.isGone(p));
+  // Players who left or lost their connection count as done.
+  const allDone = () => playerList().every(p => p.done || net.isGone(p));
 
   // ---------- Entry form and lobby ----------
   function drawMessage(text) {$('vLobby').innerHTML = `<h2>${esc(T().multi)}</h2><p>${esc(text)}</p><div class="row"><a href="#">${esc(T().toStart)}</a></div>`}
@@ -38,19 +47,19 @@ export function initMultiplayer(g) {
       <div class="seats" id="mpSeats"></div>
       <p><label>${esc(T().yourName)}<br><input id="mpName" maxlength="16" value="${esc(me()?.name ?? savedName())}" placeholder="${esc(T().colorNames[slot])}"></label></p>
       <p id="mpStatus" class="muted"></p>
-      <div class="row"><button class="main" id="mpReady"></button><button id="mpLeave">${esc(T().leave)}</button></div>`;
+      <div class="row"><button class="main" id="mpReady"></button><button id="mpLeave" aria-label="${esc(T().leave)}" title="${esc(T().leave)}">${ICON_EXIT}</button></div>`;
     updateLobby();
   }
 
   function updateLobby() {
     if (phase !== 'lobby' || !$('mpSeats')) return;
-    const bySlot = {}; playerList().forEach(p => bySlot[p.slot] = p);
+    const bySlot = {}; active().forEach(p => bySlot[p.slot] = p);
     $('mpSeats').innerHTML = [0, 1, 2, 3].map(i => {
       const p = bySlot[i];
       if (!p) return `<div class="seat empty">${g.climberSvg('#9aa5b1', '#6b7682')}<span>${esc(T().freeSeat)}</span></div>`;
       return `<div class="seat ${p.id === net.myId() ? 'me' : ''}">${g.climberSvg(...COLORS[i])}<span>${esc(nameFor(p))}${p.id === net.myId() ? ` (${esc(T().you)})` : ''}</span>${p.ready ? `<span class="ok">✓ ${esc(T().ready)}</span>` : ''}</div>`;
     }).join('');
-    const n = playerList().length;
+    const n = active().length;
     $('mpStatus').textContent = n < 2 ? T().waitMore : T().waitReady;
     $('mpReady').textContent = me()?.ready ? T().notReady : T().imReady;
   }
@@ -67,30 +76,32 @@ export function initMultiplayer(g) {
     }
     code = ROOM; phase = 'lobby'; seed = null;
     unwatch = net.watchRoom(code, onRoom);
+    unwatchConn = net.watchConnection(code, onLost);
     drawLobby();
   }
 
   // ---------- Room updates ----------
   function onRoom(v) {
+    if (phase === 'results') return; // the podium shows the final standings
     room = v;
-    if (!v.meta || !me()) {if (phase !== 'idle') {cleanup(); code = null; g.showView('lobby'); drawMessage(T().errLost)} return}
+    if (!v.meta || !me()) {if (phase === 'lobby' || !v.meta) onLost(); return}
     if (phase === 'lobby') {
       if (v.meta.state === 'playing' && v.meta.seed !== seed) return startPlaying();
       updateLobby();
-      const ps = playerList();
+      if (v.meta.state === 'lobby' && playerList().some(net.isGone)) net.purgeGone(code, v.players);
+      const ps = active();
       if (v.meta.state === 'lobby' && ps.length >= 2 && ps.every(p => p.ready)) net.startGame(code, COUNTDOWN);
     } else if (phase === 'playing') {
       // Safety net: if the committed game differs from the one we started, switch before it begins.
       if (v.meta.state === 'playing' && v.meta.seed !== seed && net.serverNow() < v.meta.startAt) return startPlaying();
       if (!$('vPlay').hidden) g.render();
-      if (myRun?.done) showWaiting();
       checkEnd();
     }
   }
 
   function startPlaying() {
     phase = 'playing'; seed = room.meta.seed; sentFinish = false;
-    net.updateMe(code, {ready: false, node: 0, row: 0, maxRow: 0, score: 0, lives: 1, done: null, finishedAt: null});
+    net.updateMe(code, {ready: false, node: 0, row: 0, maxRow: 0, score: 0, lives: 1, done: null, finishedAt: null, online: true});
     g.startRun(seed, controller);
     clearInterval(tick); tick = setInterval(onTick, 200); onTick();
   }
@@ -115,7 +126,7 @@ export function initMultiplayer(g) {
     get color() {return COLORS[slot][0]},
     get hat() {return COLORS[slot][1]},
     started: () => net.serverNow() >= (room.meta?.startAt || Infinity),
-    others: () => playerList().filter(p => p.id !== net.myId() && p.node != null).map(p => ({node: p.node, name: nameFor(p), color: COLORS[p.slot][0], hat: COLORS[p.slot][1]})),
+    others: () => playerList().filter(p => p.id !== net.myId() && p.node != null && !p.left).map(p => ({node: p.node, name: nameFor(p), color: COLORS[p.slot][0], hat: COLORS[p.slot][1]})),
     publish(run) {
       myRun = run;
       const rows = run.log.filter(l => l.ok).map(l => run.nodes[l.nid].row);
@@ -123,23 +134,16 @@ export function initMultiplayer(g) {
       net.updateMe(code, {node: run.cur, row: run.nodes[run.cur].row, maxRow, score: run.score, lives: run.lives, done: run.done || null});
       if (run.done === 'win' && !sentFinish) {sentFinish = true; net.markFinished(code)}
     },
-    finished(run) {myRun = run; if (phase === 'results') showResults(); else showWaiting()},
+    // Done before the others: no dialog, the map is shown without fog to follow them.
+    finished(run) {myRun = run; if (phase === 'results') showResults(); else {g.closeM(); g.render()}},
   };
 
   // ---------- Waiting panel and podium ----------
   function ranking() {
     return playerList().sort((a, b) =>
-      (a.finishedAt ? 0 : 1) - (b.finishedAt ? 0 : 1) || (a.finishedAt || 0) - (b.finishedAt || 0) || (b.maxRow || 0) - (a.maxRow || 0) || (b.score || 0) - (a.score || 0));
+      (a.finishedAt ? 0 : 1) - (b.finishedAt ? 0 : 1) || (a.finishedAt || 0) - (b.finishedAt || 0) || (b.maxRow || 0) - (a.maxRow || 0) || (b.score || 0) - (a.score || 0) || (net.isGone(a) ? 1 : 0) - (net.isGone(b) ? 1 : 0));
   }
-  const describe = p => p.finishedAt ? T().reachedGoal : g.fmtAlt(g.alt(p.maxRow || 0));
-
-  function showWaiting() {
-    if (phase !== 'playing') return;
-    $('panel').style.setProperty('--c', 'var(--acc)');
-    $('panel').innerHTML = `<div class="end"><span class="tag" style="color:var(--mut)">${esc(T().runOver)}</span><h2 id="qh">${esc(T().waitOthers)}</h2>
-      <ol class="standings">${ranking().map(p => `<li>${esc(nameFor(p))}: ${esc(p.done ? describe(p) : T().stillClimbing)}, ${p.score || 0} ${esc(T().points)}</li>`).join('')}</ol></div>`;
-    $('modal').classList.remove('top'); $('modal').hidden = false;
-  }
+  const describe = p => (p.finishedAt ? T().reachedGoal : g.fmtAlt(g.alt(p.maxRow || 0))) + (net.isGone(p) ? ` (${T().leftTag})` : '');
 
   function showResults() {
     const r = ranking(), place = (p, i) => p ? `<div class="place p${i + 1}">${g.climberSvg(...COLORS[p.slot])}<span class="name">${esc(nameFor(p))}</span><div class="block">${i + 1}</div></div>` : '<div class="place"></div>';
@@ -147,7 +151,7 @@ export function initMultiplayer(g) {
     $('panel').innerHTML = `<div class="end"><span class="tag" style="color:var(--mut)">${esc(allDone() ? T().runOver : T().timeUp)}</span><h2 id="qh">${esc(T().results)}</h2>
       <div class="podium">${place(r[1], 1)}${place(r[0], 0)}${place(r[2], 2)}</div>
       <ol class="standings">${r.map(p => `<li>${esc(nameFor(p))}: ${esc(describe(p))}, ${p.score || 0} ${esc(T().points)}</li>`).join('')}</ol>
-      <div class="row"><button id="mpHome">${esc(T().toStart)}</button><button class="main" id="mpAgain">${esc(T().toLobby)}</button></div></div>`;
+      <div class="row"><button id="mpHome" aria-label="${esc(T().toStart)}" title="${esc(T().toStart)}">${ICON_HOME}</button><button class="main" id="mpAgain" aria-label="${esc(T().toLobby)}" title="${esc(T().toLobby)}">${ICON_AGAIN}</button></div></div>`;
     $('modal').classList.remove('top'); $('modal').hidden = false;
   }
 
@@ -158,9 +162,16 @@ export function initMultiplayer(g) {
   }
 
   // ---------- Lifecycle ----------
+  // Our record is gone (purged while we were offline) or the room disappeared.
+  function onLost() {
+    if (phase === 'lobby') {cleanup(); code = null; enterRoom(); return}
+    if (phase === 'playing') {cleanup(); code = null; g.showView('lobby'); drawMessage(T().errLost)}
+  }
+
   function cleanup() {
     if (unwatch) unwatch();
-    clearInterval(tick); unwatch = null; tick = null; $('countdown').hidden = true;
+    if (unwatchConn) unwatchConn();
+    clearInterval(tick); unwatch = unwatchConn = null; tick = null; $('countdown').hidden = true;
     if (phase === 'playing' || phase === 'results') g.endRun();
     phase = 'idle'; myRun = null;
   }
@@ -168,9 +179,9 @@ export function initMultiplayer(g) {
   return {
     active: () => phase !== 'idle',
     async leave() {
-      const c = code, s = slot;
+      const c = code, s = slot, keep = phase === 'playing' || phase === 'results';
       cleanup(); code = null; slot = null;
-      if (c != null) await net.leaveRoom(c, s).catch(e => console.error(e));
+      if (c != null) await net.leaveRoom(c, s, keep).catch(e => console.error(e));
     },
     open() {
       g.showView('lobby');

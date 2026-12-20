@@ -6,7 +6,7 @@
 // generators, UI language) comes from a content pack, see README.md.
 
 import {loadPack} from './packs.js';
-import {initMultiplayer} from './multiplayer.js';
+import {initMultiplayer, ICON_EXIT} from './multiplayer.js';
 
 const $ = i => document.getElementById(i);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
@@ -50,7 +50,7 @@ const DEFAULT_STRINGS = {
   freeSeat: 'Free spot', you: 'you', ready: 'Ready', imReady: 'I\'m ready', notReady: 'Not ready after all', leave: 'Leave',
   waitMore: 'Waiting for at least one more player…', waitReady: 'The game starts when everyone is ready.',
   colorNames: ['Yellow', 'Red', 'Turquoise', 'Purple'],
-  go: 'Go!', waitOthers: 'Waiting for the others…', stillClimbing: 'still climbing',
+  go: 'Go!', close: 'Close', leftTag: 'left', leaveConfirm: 'Tap again to leave',
   timeUp: 'Time\'s up!', results: 'Results', reachedGoal: 'reached the space station',
   toLobby: 'Back to the lobby', toStart: 'Back to start',
 };
@@ -157,8 +157,10 @@ function move(id) {
   const n = node(id), from = run.cur; run.cur = id;
   if (n.row === TOP) {run.trav.push([from, id]); run.score += run.lives * 20; run.done = 'win'; if (!mp) best = Math.max(best, run.score); save(); render(); finish(); return}
   const pick = () => {const q = pickQ(n); return {q, perm: q.o && q.o.length === 4 ? shuf([0, 1, 2, 3]) : null}};
-  // In multiplayer everyone gets the same question (and option order) on the same node.
-  const {q, perm} = mp ? withRandom(rng(run.seed * 31 + id), pick) : pick();
+  // A question closed with ✕ comes back unchanged. In multiplayer everyone gets
+  // the same question (and option order) on the same node.
+  const held = run.held?.[id];
+  const {q, perm} = held ? {q: qOf(held), perm: held.perm} : mp ? withRandom(rng(run.seed * 31 + id), pick) : pick();
   n.s = q.s; n.l = q.l;
   if (!q.gen) {run.used = run.used.filter(x => x !== q.id); run.used.push(q.id)}
   run.q = {nid: id, from, qid: q.id, g: q.gen ? q : null, perm, pick: null, ok: null, bonus: 0};
@@ -173,7 +175,16 @@ function answer(pick) {
   if (ok) {run.score += pts(q); run.trav.push([st.from, st.nid]); if (n.h) {if (run.lives < 3) {run.lives++; st.bonus = 1} else st.bonus = 2}}
   else run.lives--;
   run.log.push({nid: st.nid, qid: q.id, g: st.g, ok, pick});
+  if (run.held) delete run.held[st.nid];
   save(); render(); openQ();
+}
+
+// Close an unanswered question: back to where we came from, no life lost, answer not shown.
+function skip() {
+  const st = run.q; if (!st || st.ok !== null) return;
+  (run.held ||= {})[st.nid] = {qid: st.qid, g: st.g, perm: st.perm};
+  run.cur = st.from; run.q = null;
+  save(); closeM(); render(); focusMe();
 }
 
 function cont() {
@@ -233,7 +244,7 @@ function render() {
   const W = $('world').clientWidth || 600;
   $('world').style.height = H + 'px';
   const sc = $('scene'); sc.setAttribute('viewBox', `0 0 ${W} ${H}`); sc.innerHTML = scene(W);
-  const cr = node(run.cur).row, vis = Math.min(TOP, maxRow() + 2), nx = run.done || run.q ? [] : nexts();
+  const cr = node(run.cur).row, vis = mp && run.done ? TOP : Math.min(TOP, maxRow() + 2), nx = run.done || run.q ? [] : nexts();
   const res = run.log.reduce((o, l) => (o[l.nid] = l.ok, o), {}), back = run.done || run.q ? [] : safe().filter(i => i !== run.cur);
   let h = '';
   for (const n of run.nodes) {
@@ -286,7 +297,7 @@ function openQ() {
   }
   $('panel').style.setProperty('--c', `var(--${q.s})`); $('panel').style.setProperty('--t', `var(--t${q.s})`);
   const tags = [P.levels[q.l], q.f && T.understanding, q.gen && T.generated, n.h && T.heartQ, fmtAlt(alt(n.row))].filter(Boolean).join(' · ');
-  $('panel').innerHTML = `<span class="tag">${esc(SUB[q.s].name)}</span><span class="tag" style="color:var(--mut)">${esc(tags)}</span><h2 id="qh">${esc(q.q)}</h2>${body}${fb}`;
+  $('panel').innerHTML = `<span class="tag">${esc(SUB[q.s].name)}</span><span class="tag" style="color:var(--mut)">${esc(tags)}</span><h2 id="qh">${esc(q.q)}</h2>${body}${fb}${a ? '' : `<button class="x" id="skipQ" aria-label="${esc(T.close)}" title="${esc(T.close)}">✕</button>`}`;
   $('modal').hidden = false;
   const touch = matchMedia('(pointer:coarse)').matches;
   const f = a ? $('cont') : ($('nin') ? (touch ? null : $('nin')) : $('panel').querySelector('[data-opt]'));
@@ -345,7 +356,7 @@ function route() {
   const h = location.hash;
   const multi = h === '#multi';
   if (!multi && multiplayer.active()) multiplayer.leave();
-  $('newRun').hidden = false; $('hTimer').hidden = true;
+  $('newRun').hidden = false; $('hTimer').hidden = true; $('quit').hidden = true;
   if (multi) multiplayer.open();
   else if (h === '#overview' && P.overview) showView('over');
   else if (h === '#play') {if (!run || mp) {mp = null; loadSolo()} $('modal').dataset.seen = ''; showPlay()}
@@ -354,12 +365,19 @@ function route() {
 
 // ---------- Events ----------
 let armed = false; // "New expedition" mid-run needs a second tap
+let quitArmed = false; // so does leaving a multiplayer game
+function disarmQuit() {quitArmed = false; const b = $('quit'); b.classList.remove('arm'); b.title = T.leave; b.setAttribute('aria-label', T.leave)}
 function bindEvents() {
   document.addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b || !run) return;
     if (b.dataset.n) {move(+b.dataset.n); if (!run.q && !run.done) focusMe()}
     else if (b.dataset.opt) answer(+b.dataset.opt);
     else if (b.id === 'cont') cont();
+    else if (b.id === 'skipQ') skip();
+    else if (b.id === 'quit') {
+      if (quitArmed) {quitArmed = false; location.hash = ''}
+      else {quitArmed = true; b.classList.add('arm'); b.title = T.leaveConfirm; b.setAttribute('aria-label', T.leaveConfirm)}
+    }
     else if (b.id === 'again') {newRun(); closeM(); $('modal').dataset.seen = ''; render(); focusMe(false)}
     else if (b.id === 'seeMap') {closeM(); $('modal').dataset.seen = '1'; window.scrollTo({top: 0})}
     else if (b.id === 'newRun') {
@@ -367,7 +385,9 @@ function bindEvents() {
       else {armed = true; b.textContent = T.giveUp}
     }
     if (b.id !== 'newRun' && armed) {armed = false; $('newRun').textContent = T.newRun}
+    if (b.id !== 'quit' && quitArmed) disarmQuit();
   });
+  document.addEventListener('keydown', e => {if (e.key === 'Escape' && run?.q && run.q.ok === null && !$('modal').hidden) skip()});
   document.addEventListener('submit', e => {
     if (e.target.id !== 'nf') return;
     e.preventDefault();
@@ -393,6 +413,7 @@ function applyPack(pack) {
   $('soloT').textContent = T.solo; $('soloD').textContent = T.soloDesc;
   $('multiT').textContent = T.multi; $('multiD').textContent = T.multiDesc;
   $('hPoints').textContent = T.points; $('newRun').textContent = T.newRun;
+  $('quit').innerHTML = ICON_EXIT;
   // Subject colours as CSS variables: --<id> for fills, --t<id> for text (light, dark).
   const css = Object.entries(SUB).map(([k, s]) => `--${k}:${s.color};--t${k}:light-dark(${(s.text || [s.color, s.color]).join(',')});`).join('');
   const style = document.createElement('style'); style.textContent = `:root{${css}}`; document.head.append(style);
@@ -408,7 +429,7 @@ async function start() {
   multiplayer = initMultiplayer({
     $, esc, T: () => T, climberSvg, showView, showPlay, render, closeM, focusMe, fmtAlt, alt,
     // Start a multiplayer climb on the shared map; ctl is the controller used by save/render/finish.
-    startRun(seed, ctl) {mp = ctl; run = null; newRun(seed); $('modal').dataset.seen = ''; $('newRun').hidden = true; $('hTimer').hidden = false; showPlay()},
+    startRun(seed, ctl) {mp = ctl; run = null; newRun(seed); $('modal').dataset.seen = ''; $('newRun').hidden = true; $('hTimer').hidden = false; $('quit').hidden = false; disarmQuit(); showPlay()},
     endRun() {mp = null; run = null},
     timeUp() {if (run && !run.done) {run.done = 'time'; run.q = null; closeM(); save(); render(); finish()}},
   });

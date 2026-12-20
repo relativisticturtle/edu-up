@@ -16,7 +16,7 @@
         },
         "players": {
           "$uid": {
-            ".write": "auth != null && auth.uid === $uid",
+            ".write": "auth != null && (auth.uid === $uid || (!newData.exists() && (data.child('left').val() === true || data.child('online').val() === false)))",
             ".validate": "newData.hasChildren(['slot', 'name']) && newData.parent().parent().child('slots/' + newData.child('slot').val()).val() === $uid && newData.child('name').isString() && newData.child('name').val().length <= 16"
           }
         }
