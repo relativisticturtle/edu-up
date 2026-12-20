@@ -43,12 +43,10 @@ const DEFAULT_STRINGS = {
   tabHome: 'Start',
   solo: 'Single player', soloDesc: 'Climb on your own and pick up where you left off.',
   multi: 'Multiplayer', multiDesc: 'Race up to 3 friends to the space station.',
-  yourName: 'Your name', createRoom: 'Create a room', orJoin: 'Or join a friend\'s room with its code:',
-  roomCode: 'Room code', join: 'Join', connecting: 'Connecting…',
+  yourName: 'Your name', connecting: 'Connecting…',
   notConfigured: 'Multiplayer is not set up on this site yet.',
-  errFull: 'That room is full (max 4 players).', errStarted: 'That game has already started.',
-  errMissing: 'There is no room with that code.', errConnect: 'Could not connect. Check the internet connection and try again.',
-  share: 'Share the code, or send this link:', copyLink: 'Copy link', copied: 'Copied!',
+  errFull: 'The room is full. Try again later.', errStarted: 'A game is in progress. Try again later.',
+  errLost: 'The connection to the room was lost.', errConnect: 'Could not connect. Check the internet connection and try again.',
   freeSeat: 'Free spot', you: 'you', ready: 'Ready', imReady: 'I\'m ready', notReady: 'Not ready after all', leave: 'Leave',
   waitMore: 'Waiting for at least one more player…', waitReady: 'The game starts when everyone is ready.',
   colorNames: ['Yellow', 'Red', 'Turquoise', 'Purple'],
@@ -335,10 +333,10 @@ function showPlay() {
 }
 function route() {
   const h = location.hash;
-  const multi = h.startsWith('#multi') || h.startsWith('#room');
+  const multi = h === '#multi';
   if (!multi && multiplayer.active()) multiplayer.leave();
   $('newRun').hidden = false; $('hTimer').hidden = true;
-  if (multi) multiplayer.open(h.startsWith('#room=') ? h.slice(6) : '');
+  if (multi) multiplayer.open();
   else if (h === '#overview' && P.overview) showView('over');
   else if (h === '#play') {if (!run || mp) {mp = null; loadSolo()} $('modal').dataset.seen = ''; showPlay()}
   else showView('home');

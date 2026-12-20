@@ -10,7 +10,7 @@
         },
         "slots": {
           "$slot": {
-            ".write": "auth != null && ((!data.exists() && newData.val() === auth.uid) || (data.val() === auth.uid && !newData.exists()))",
+            ".write": "auth != null && ((!data.exists() && newData.val() === auth.uid) || (data.exists() && !newData.exists() && (data.val() === auth.uid || !data.parent().parent().child('players/' + data.val()).exists())))",
             ".validate": "$slot.matches(/^[0-3]$/)"
           }
         },

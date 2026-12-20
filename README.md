@@ -88,8 +88,9 @@ node tools/build-pack.mjs path/to/se_stem_12yr packs/se_stem_12yr.local.js
 
 ## Multiplayer
 
-Up to 4 players join a room with a 4-letter code (or a `#room=CODE` link), each
-with their own colour. When everyone has pressed *ready* (at least 2 players) a
+There is one shared room for the whole site: choosing multiplayer joins it, up
+to 4 players, each with their own colour. If it is full or a game is running, the
+player is asked to try again later. When everyone has pressed *ready* (at least 2 players) a
 3-second countdown starts. Everyone climbs the same map but gets their own
 questions, and sees the others as semi-transparent climbers. The game ends when
 all players are done or after 5 minutes, and the result is shown on a podium:

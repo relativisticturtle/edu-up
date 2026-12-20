@@ -125,10 +125,8 @@ main.lobby{padding:24px 16px 48px}
 .lobby h2{margin:0 0 12px}
 .lobby .row{justify-content:flex-start}
 .lobby input{font:inherit;min-height:44px;padding:8px 12px;border-radius:10px;border:2px solid var(--line);background:var(--bg);color:var(--ink)}
-.lobby input.code{width:7ch;text-transform:uppercase;letter-spacing:.15em;font-weight:700}
 .lobby .err{color:var(--bad)}
 .lobby .muted{color:var(--mut)}
-.roomcode{font-size:44px;font-weight:700;letter-spacing:.2em;line-height:1.1}
 .seats{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));margin:18px 0}
 .seat{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:14px;background:var(--card);border:2px solid var(--line)}
 .seat.me{border-color:var(--ink)}

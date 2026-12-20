@@ -1,5 +1,8 @@
 // Multiplayer: lobby, shared climb, countdown, time limit and podium.
 //
+// There is a single shared room: opening multiplayer joins it (creating it if
+// needed). Max 4 players; if it is full or a game is running, you try later.
+//
 // Everyone in a room climbs the same map (same seed) but gets their own
 // questions. Each player publishes their position and progress; the others
 // are drawn as semi-transparent climbers. The game ends when everyone is done
@@ -11,6 +14,7 @@ const COUNTDOWN = 3000, DURATION = 5 * 60 * 1000;
 // Body and hat colour per slot.
 const COLORS = [['#ffd23f', '#e5383b'], ['#e5383b', '#ffd23f'], ['#2ec4b6', '#1b4965'], ['#9b5de5', '#f15bb5']];
 const NAME_KEY = 'climb:name';
+const ROOM = 'MAIN'; // one shared room for the whole site
 
 export function initMultiplayer(g) {
   const {$, esc} = g;
@@ -29,21 +33,8 @@ export function initMultiplayer(g) {
   // ---------- Entry form and lobby ----------
   function drawMessage(text) {$('vLobby').innerHTML = `<h2>${esc(T().multi)}</h2><p>${esc(text)}</p><div class="row"><a href="#">${esc(T().toStart)}</a></div>`}
 
-  function drawEntry(error = '') {
-    $('vLobby').innerHTML = `<h2>${esc(T().multi)}</h2>
-      <p><label>${esc(T().yourName)}<br><input id="mpName" maxlength="16" value="${esc(savedName())}" placeholder="${esc(T().colorNames[0])}"></label></p>
-      <div class="row"><button class="main" id="mpCreate">${esc(T().createRoom)}</button></div>
-      <p class="muted">${esc(T().orJoin)}</p>
-      <form class="row" id="mpJoin"><input class="code" id="mpCode" maxlength="4" autocomplete="off" aria-label="${esc(T().roomCode)}" placeholder="ABCD"><button type="submit">${esc(T().join)}</button></form>
-      ${error ? `<p class="err">${esc(error)}</p>` : ''}`;
-  }
-
   function drawLobby() {
-    const link = `${location.origin}${location.pathname}${location.search}#room=${code}`;
     $('vLobby').innerHTML = `<h2>${esc(T().multi)}</h2>
-      <p class="muted">${esc(T().roomCode)}</p><div class="roomcode">${esc(code)}</div>
-      <p class="muted">${esc(T().share)}</p>
-      <div class="row"><button id="mpCopy" data-link="${esc(link)}">${esc(T().copyLink)}</button></div>
       <div class="seats" id="mpSeats"></div>
       <p><label>${esc(T().yourName)}<br><input id="mpName" maxlength="16" value="${esc(me()?.name ?? savedName())}" placeholder="${esc(T().colorNames[slot])}"></label></p>
       <p id="mpStatus" class="muted"></p>
@@ -64,35 +55,25 @@ export function initMultiplayer(g) {
     $('mpReady').textContent = me()?.ready ? T().notReady : T().imReady;
   }
 
-  async function enterRoom(c) {
+  async function enterRoom() {
     drawMessage(T().connecting);
     try {
       await net.connect();
-      slot = await net.joinRoom(c, savedName());
+      slot = await net.joinRoom(ROOM, savedName(), DURATION + 60000);
     } catch (e) {
-      const msg = {full: T().errFull, started: T().errStarted, missing: T().errMissing}[e.message] || T().errConnect;
-      if (!msg || msg === T().errConnect) console.error(e);
-      code = null; drawEntry(msg); return;
+      const msg = {full: T().errFull, started: T().errStarted}[e.message];
+      if (!msg) console.error(e);
+      drawMessage(msg || T().errConnect); return;
     }
-    code = c; phase = 'lobby'; seed = null;
-    if (location.hash !== `#room=${code}`) history.replaceState(null, '', `#room=${code}`);
+    code = ROOM; phase = 'lobby'; seed = null;
     unwatch = net.watchRoom(code, onRoom);
     drawLobby();
-  }
-
-  async function create() {
-    drawMessage(T().connecting);
-    try {
-      await net.connect();
-      const c = await net.createRoom(savedName());
-      location.hash = `#room=${c}`; // route() -> open(c) joins the room we already hold a seat in
-    } catch (e) {console.error(e); drawEntry(T().errConnect)}
   }
 
   // ---------- Room updates ----------
   function onRoom(v) {
     room = v;
-    if (!v.meta || !me()) {if (phase !== 'idle') {cleanup(); drawEntry(T().errMissing)} return}
+    if (!v.meta || !me()) {if (phase !== 'idle') {cleanup(); code = null; g.showView('lobby'); drawMessage(T().errLost)} return}
     if (phase === 'lobby') {
       if (v.meta.state === 'playing' && v.meta.seed !== seed) return startPlaying();
       updateLobby();
@@ -189,29 +170,19 @@ export function initMultiplayer(g) {
       cleanup(); code = null; slot = null;
       if (c != null) await net.leaveRoom(c, s).catch(e => console.error(e));
     },
-    open(c) {
-      c = net.normaliseCode(c);
-      if (!net.isConfigured()) {g.showView('lobby'); drawMessage(T().notConfigured); return}
-      if (code && c === code) {if (phase === 'lobby') {g.showView('lobby'); drawLobby()} return}
+    open() {
       g.showView('lobby');
-      if (code) this.leave();
-      if (c.length === 4) enterRoom(c); else drawEntry();
+      if (!net.isConfigured()) {drawMessage(T().notConfigured); return}
+      if (code) {if (phase === 'lobby') drawLobby(); return}
+      enterRoom();
     },
     bind() {
       document.addEventListener('click', e => {
         const b = e.target.closest('button'); if (!b) return;
-        if (b.id === 'mpCreate') create();
-        else if (b.id === 'mpReady') net.updateMe(code, {ready: !me()?.ready});
-        else if (b.id === 'mpLeave') location.hash = '#multi';
+        if (b.id === 'mpReady') net.updateMe(code, {ready: !me()?.ready});
+        else if (b.id === 'mpLeave') location.hash = '';
         else if (b.id === 'mpHome') location.hash = '';
         else if (b.id === 'mpAgain') backToLobby();
-        else if (b.id === 'mpCopy') navigator.clipboard?.writeText(b.dataset.link).then(() => {b.textContent = T().copied});
-      });
-      document.addEventListener('submit', e => {
-        if (e.target.id !== 'mpJoin') return;
-        e.preventDefault();
-        const c = net.normaliseCode($('mpCode').value);
-        if (c.length === 4) location.hash = `#room=${c}`;
       });
       document.addEventListener('change', e => {
         if (e.target.id !== 'mpName') return;
