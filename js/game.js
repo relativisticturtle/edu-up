@@ -26,7 +26,7 @@ const DEFAULT_STRINGS = {
   backToStart: 'Go back to the start', goal: 'The space station, the goal',
   heartQ: 'Heart question', heartQAria: 'heart question',
   visitedOk: 'correct, go here', visitedBad: 'wrong, used up',
-  yourAnswer: 'Your answer', submit: 'Answer',
+  yourAnswer: 'Your answer', submit: 'Answer', sign: 'Change sign',
   correct: p => `Correct! +${p} points`,
   wrong: a => `Not quite. You lose a life and have to go back. Correct answer: ${a}`,
   bonusLife: 'Heart question: you get an extra life.', bonusFull: 'Heart question, but you already have all 3 lives.',
@@ -288,7 +288,7 @@ function openQ() {
   if (q.o) {
     body = '<div class="opts">' + (st.perm || q.o.map((_, i) => i)).map(i => {let c = ''; if (a) {if (i === q.a) c = 'ok'; else if (i === st.pick) c = 'no'} return `<button data-opt="${i}" class="${c}" ${a ? 'disabled' : ''}>${esc(q.o[i])}</button>`}).join('') + '</div>';
   } else {
-    body = `<form class="num" id="nf"><label for="nin">${esc(T.yourAnswer)}</label><input id="nin" inputmode="decimal" autocomplete="off" ${a ? 'disabled' : ''} value="${esc(a ? st.pick : openNum)}">${q.u ? `<span>${esc(q.u)}</span>` : ''}${a ? '' : `<button class="main" type="submit">${esc(T.submit)}</button>`}</form>`;
+    body = `<form class="num" id="nf"><label for="nin">${esc(T.yourAnswer)}</label>${a ? '' : `<button type="button" id="neg" class="neg" aria-label="${esc(T.sign)}" title="${esc(T.sign)}">±</button>`}<input id="nin" inputmode="decimal" autocomplete="off" ${a ? 'disabled' : ''} value="${esc(a ? st.pick : openNum)}">${q.u ? `<span>${esc(q.u)}</span>` : ''}${a ? '' : `<button class="main" type="submit">${esc(T.submit)}</button>`}</form>`;
   }
   let fb = '';
   if (a) {
@@ -373,6 +373,7 @@ function bindEvents() {
     if (b.dataset.n) {move(+b.dataset.n); if (!run.q && !run.done) focusMe()}
     else if (b.dataset.opt) answer(+b.dataset.opt);
     else if (b.id === 'cont') cont();
+    else if (b.id === 'neg') {const i = $('nin'); if (i && !i.disabled) {const v = i.value.trim(); i.value = /^[-−–]/.test(v) ? v.replace(/^[-−–]\s*/, '') : '-' + v; openNum = i.value}}
     else if (b.id === 'skipQ') skip();
     else if (b.id === 'quit') {
       if (quitArmed) {quitArmed = false; location.hash = ''}
@@ -396,6 +397,8 @@ function bindEvents() {
     openNum = ''; answer(v);
   });
   document.addEventListener('input', e => {if (e.target.id === 'nin') openNum = e.target.value});
+  // Keep the keyboard open (and the focus in the answer box) when tapping ±.
+  document.addEventListener('mousedown', e => {if (e.target.closest('#neg')) e.preventDefault()});
   addEventListener('hashchange', route);
   new ResizeObserver(() => {if (!$('vPlay').hidden && run) render()}).observe($('world'));
   multiplayer.bind();
