@@ -132,11 +132,18 @@ function generate(s, l) {
   return {id: 'gen-' + g.k + '-' + Date.now(), s, l: g.l, gen: 1, q: o.q, o: o.o, a: o.a, n: o.n ? o.n.map(String) : undefined, u: o.u, e: o.e};
 }
 
+// Run fn with Math.random replaced by a seeded generator, so that pack
+// generators (which use Math.random) give the same result for everyone.
+function withRandom(random, fn) {
+  const saved = Math.random; Math.random = random;
+  try {return fn()} finally {Math.random = saved}
+}
+
 function pickQ(n) {
   const rate = P.genRate[n.s] ?? P.genRate['*'] ?? 0.3;
   const hasStatic = Q.some(q => q.s === n.s);
   if (!hasStatic || Math.random() < rate) {const g = generate(n.s, n.l); if (g) return g}
-  const free = Q.filter(q => !run.used.includes(q.id));
+  const free = mp ? Q : Q.filter(q => !run.used.includes(q.id)); // in multiplayer a node's question must not depend on history
   const pool = free.length ? free : Q;
   const pref = [q => q.s === n.s && q.l === n.l, q => q.s === n.s, () => true];
   for (const f of pref) {const c = pool.filter(f); if (c.length) return c[Math.floor(Math.random() * c.length)]}
@@ -149,9 +156,12 @@ function move(id) {
   if (!nexts().includes(id)) return;
   const n = node(id), from = run.cur; run.cur = id;
   if (n.row === TOP) {run.trav.push([from, id]); run.score += run.lives * 20; run.done = 'win'; if (!mp) best = Math.max(best, run.score); save(); render(); finish(); return}
-  const q = pickQ(n); n.s = q.s; n.l = q.l;
+  const pick = () => {const q = pickQ(n); return {q, perm: q.o && q.o.length === 4 ? shuf([0, 1, 2, 3]) : null}};
+  // In multiplayer everyone gets the same question (and option order) on the same node.
+  const {q, perm} = mp ? withRandom(rng(run.seed * 31 + id), pick) : pick();
+  n.s = q.s; n.l = q.l;
   if (!q.gen) {run.used = run.used.filter(x => x !== q.id); run.used.push(q.id)}
-  run.q = {nid: id, from, qid: q.id, g: q.gen ? q : null, perm: q.o && q.o.length === 4 ? shuf([0, 1, 2, 3]) : null, pick: null, ok: null, bonus: 0};
+  run.q = {nid: id, from, qid: q.id, g: q.gen ? q : null, perm, pick: null, ok: null, bonus: 0};
   save(); render(); openQ();
 }
 

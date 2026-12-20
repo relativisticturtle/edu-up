@@ -80,7 +80,9 @@ export const updateMe = (code, data) => fb.update(roomRef(code, `players/${uid}`
 // (A transaction may first run on an empty local cache; returning null then lets
 // the server answer with the real value and run it again.)
 export const startGame = (code, countdownMs) => fb.runTransaction(roomRef(code, 'meta'), m =>
-  m === null ? null : m.state === 'lobby' ? {...m, state: 'playing', seed: Math.floor(Math.random() * 1e9), startAt: serverNow() + countdownMs} : undefined);
+  m === null ? null : m.state === 'lobby' ? {...m, state: 'playing', seed: Math.floor(Math.random() * 1e9), startAt: serverNow() + countdownMs} : undefined,
+  // Not applied locally: every client tries to start, and only the committed seed may be shown.
+  {applyLocally: false});
 
 export const backToLobby = code => fb.runTransaction(roomRef(code, 'meta'), m =>
   m === null ? null : m.state === 'playing' ? {state: 'lobby', created: m.created} : undefined);

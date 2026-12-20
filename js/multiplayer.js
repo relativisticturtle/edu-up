@@ -80,6 +80,8 @@ export function initMultiplayer(g) {
       const ps = playerList();
       if (v.meta.state === 'lobby' && ps.length >= 2 && ps.every(p => p.ready)) net.startGame(code, COUNTDOWN);
     } else if (phase === 'playing') {
+      // Safety net: if the committed game differs from the one we started, switch before it begins.
+      if (v.meta.state === 'playing' && v.meta.seed !== seed && net.serverNow() < v.meta.startAt) return startPlaying();
       if (!$('vPlay').hidden) g.render();
       if (myRun?.done) showWaiting();
       checkEnd();
