@@ -23,7 +23,7 @@ packs/*.enc.json      encrypted packs
 tools/build-pack.mjs  builds and encrypts a pack
 ```
 
-Choose a pack with `?pack=<id>`; the default is `demo`.
+Choose a pack with `?pack=<id>`; the default is set in `packs/index.json`.
 
 ## Content packs
 
@@ -49,25 +49,32 @@ Question fields: `s` subject id, `l` level (`g` basic, `u` challenge), `q` quest
 
 ### Encrypted packs
 
-Some packs are kept out of this repository and only published encrypted. The
-pack source (`pack.js` plus an optional `questions.json`) lives in a private
-location, and is built with:
+Some packs are kept out of this repository in plain form and only published
+encrypted. The pack source (`pack.js` plus an optional `questions.json`) lives in a
+private location, and is built with:
 
 ```sh
 PACK_PASSPHRASE='…' node tools/build-pack.mjs path/to/se_stem_12yr packs/se_stem_12yr.enc.json
 ```
 
 The pack is encrypted with AES-256-GCM using a key derived from the passphrase
-(PBKDF2-SHA-256). In the browser the pack asks for the passphrase, or takes it from
-the URL fragment, which is never sent to the server:
+(PBKDF2-SHA-256). Packs are listed in `packs/index.json`:
 
-```
-https://<user>.github.io/edu-up/?pack=se_stem_12yr#key=<passphrase>
+```json
+{
+  "default": "se_stem_12yr",
+  "packs": {
+    "demo": {"file": "demo.js"},
+    "se_stem_12yr": {"file": "se_stem_12yr.enc.json", "key": "…"}
+  }
+}
 ```
 
-The passphrase is then remembered in the browser. Note that anyone with the
-passphrase can read the whole pack; the encryption keeps the content away from
-people and search engines that only have the repository or the site.
+With a `key` in the index the pack opens without any input; this keeps the content
+out of plain view and out of search engines, but anyone who reads the source can
+decrypt it. Leave the `key` out to require a passphrase instead: the game then asks
+for it, or takes it from the URL fragment (`#key=…`, never sent to the server), and
+remembers it in the browser.
 
 For local testing, build a plain copy that git ignores and open `?pack=se_stem_12yr.local`:
 

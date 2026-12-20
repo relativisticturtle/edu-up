@@ -1,4 +1,12 @@
 {
-  "demo": "demo.js",
-  "se_stem_12yr": "se_stem_12yr.enc.json"
+  "default": "se_stem_12yr",
+  "packs": {
+    "demo": {
+      "file": "demo.js"
+    },
+    "se_stem_12yr": {
+      "file": "se_stem_12yr.enc.json",
+      "key": "byz3wdVrkWa_FxFCLpcvwIdS"
+    }
+  }
 }

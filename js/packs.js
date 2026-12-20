@@ -1,12 +1,13 @@
 // Content pack loading.
 //
-// The pack is chosen with ?pack=<id> (default: "demo") and looked up in
+// The pack is chosen with ?pack=<id> (default: index.default) and looked up in
 // packs/index.json, which maps each id to its file: either a plain ES module
 // (.js) or an encrypted pack (.enc.json) made by tools/build-pack.mjs.
 //
-// An encrypted pack needs a passphrase. It can be given in the URL fragment
-// (#key=...), which browsers never send to the server, or typed into the form
-// that is shown otherwise. The passphrase is remembered in localStorage.
+// An encrypted pack needs a passphrase. It is taken, in order, from the pack's
+// "key" in packs/index.json, from the URL fragment (#key=...), or from a form
+// shown to the player. A passphrase from the fragment or the form is
+// remembered in localStorage.
 
 const enc = new TextEncoder(), dec = new TextDecoder();
 const b64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
@@ -46,22 +47,23 @@ function takeKeyFromFragment(id) {
 }
 
 export async function loadPack(container) {
-  const id = new URLSearchParams(location.search).get('pack') || 'demo';
-  if (!/^[\w.-]+$/.test(id)) {container.textContent = 'Invalid pack name.'; return null}
-  takeKeyFromFragment(id);
+  let id = new URLSearchParams(location.search).get('pack');
   try {
     const index = await (await fetch('packs/index.json')).json();
-    const file = index[id] || (id.endsWith('.local') ? `${id}.js` : null);
-    if (!file || !/^[\w.-]+$/.test(file)) throw new Error(`Unknown pack "${id}"`);
-    if (!file.endsWith('.enc.json')) return (await import(`../packs/${file}`)).default;
-    const envelope = await (await fetch(`packs/${file}`)).json();
-    let pass = null, failed = false;
-    try {pass = localStorage.getItem(keyStore(id))} catch (e) {}
+    id ||= index.default;
+    if (!/^[\w.-]+$/.test(id)) throw new Error(`Invalid pack name "${id}"`);
+    const entry = Object.hasOwn(index.packs, id) ? index.packs[id] : id.endsWith('.local') ? {file: `${id}.js`} : null;
+    if (!entry || !/^[\w.-]+$/.test(entry.file)) throw new Error(`Unknown pack "${id}"`);
+    if (!entry.file.endsWith('.enc.json')) return (await import(`../packs/${entry.file}`)).default;
+    const envelope = await (await fetch(`packs/${entry.file}`)).json();
+    takeKeyFromFragment(id);
+    let pass = entry.key ?? null, failed = false;
+    if (pass == null) try {pass = localStorage.getItem(keyStore(id))} catch (e) {}
     for (;;) {
       if (pass == null) pass = await askPassphrase(container, failed);
       try {
         const pack = await importSource(await decryptPack(envelope, pass));
-        try {localStorage.setItem(keyStore(id), pass)} catch (e) {}
+        if (pass !== entry.key) try {localStorage.setItem(keyStore(id), pass)} catch (e) {}
         container.innerHTML = '';
         return pack;
       } catch (e) {
