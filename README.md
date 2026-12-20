@@ -13,10 +13,14 @@ The game engine is generic. All learning content (subjects, questions, question
 generators, UI language and an optional overview tab) comes from a **content pack**.
 
 ```
-index.html            page shell
+index.html            page shell (start page, game, lobby, overview)
 css/style.css         styles
 js/game.js            game engine
 js/packs.js           pack loading and decryption
+js/multiplayer.js     lobby, countdown, time limit and podium
+js/net.js             Firebase Realtime Database layer
+js/firebase-config.js Firebase web app config (null = multiplayer off)
+database.rules.json   security rules for the Realtime Database
 packs/index.json      pack id -> file
 packs/demo.js         public demo pack (plain ES module)
 packs/*.enc.json      encrypted packs
@@ -81,6 +85,37 @@ For local testing, build a plain copy that git ignores and open `?pack=se_stem_1
 ```sh
 node tools/build-pack.mjs path/to/se_stem_12yr packs/se_stem_12yr.local.js
 ```
+
+## Multiplayer
+
+Up to 4 players join a room with a 4-letter code (or a `#room=CODE` link), each
+with their own colour. When everyone has pressed *ready* (at least 2 players) a
+3-second countdown starts. Everyone climbs the same map but gets their own
+questions, and sees the others as semi-transparent climbers. The game ends when
+all players are done or after 5 minutes, and the result is shown on a podium:
+first to reach the space station wins, then highest altitude, then points.
+
+Multiplayer uses Firebase (free Spark plan):
+
+1. Create a Firebase project.
+2. Build → Realtime Database → create a database (locked mode), then paste
+   `database.rules.json` into its Rules tab and publish.
+3. Build → Authentication → enable the **Anonymous** sign-in provider, and add the
+   site's domain under Settings → Authorized domains.
+4. Project settings → Your apps → add a Web app and copy its `firebaseConfig`
+   into `js/firebase-config.js`. These values are not secret.
+
+### Testing locally with the emulators
+
+```sh
+npx firebase-tools emulators:start --only database,auth --project demo-edu-up
+python3 -m http.server 8000
+```
+
+Open http://localhost:8000/?emulator#multi in two browser profiles. With
+`?emulator` the page uses a demo config and connects to the local emulators.
+Load the rules into the emulator with a `firebase.json` that points
+`database.rules` at `database.rules.json`.
 
 ## Running locally
 

@@ -1,0 +1,26 @@
+{
+  "rules": {
+    "rooms": {
+      "$code": {
+        ".read": "auth != null",
+        ".validate": "$code.matches(/^[A-Z2-9]{4}$/)",
+        "meta": {
+          ".write": "auth != null && (!data.exists() || data.parent().child('players/' + auth.uid).exists())",
+          ".validate": "newData.hasChildren(['state', 'created']) && (newData.child('state').val() === 'lobby' || newData.child('state').val() === 'playing')"
+        },
+        "slots": {
+          "$slot": {
+            ".write": "auth != null && ((!data.exists() && newData.val() === auth.uid) || (data.val() === auth.uid && !newData.exists()))",
+            ".validate": "$slot.matches(/^[0-3]$/)"
+          }
+        },
+        "players": {
+          "$uid": {
+            ".write": "auth != null && auth.uid === $uid",
+            ".validate": "newData.hasChildren(['slot', 'name']) && newData.parent().parent().child('slots/' + newData.child('slot').val()).val() === $uid && newData.child('name').isString() && newData.child('name').val().length <= 16"
+          }
+        }
+      }
+    }
+  }
+}

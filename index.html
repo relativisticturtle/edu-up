@@ -11,8 +11,17 @@
 <body>
 <header><div class="wrap">
 <h1 id="title">Climb to Space</h1>
-<nav><a href="#play" id="tPlay">Climb</a><a href="#overview" id="tOver" hidden>Overview</a></nav>
+<nav><a href="#" id="tHome">Start</a><a href="#overview" id="tOver" hidden>Overview</a></nav>
 </div></header>
+
+<main class="home wrap" id="vHome" hidden>
+  <div class="choices">
+    <a class="choice" href="#play" id="cSolo"><b id="soloT">Single player</b><span id="soloD"></span></a>
+    <a class="choice" href="#multi" id="cMulti"><b id="multiT">Multiplayer</b><span id="multiD"></span></a>
+  </div>
+</main>
+
+<main class="lobby wrap" id="vLobby" hidden></main>
 
 <div id="vPlay">
   <div class="hud">
@@ -20,6 +29,7 @@
       <div class="hearts" id="hearts"></div>
       <div><b id="hScore">0</b><small class="pl" id="hPoints">points</small></div>
       <div><b id="hAlt">0 m</b><small id="hZone"></small></div>
+      <b id="hTimer" hidden></b>
       <button id="newRun">New expedition</button>
     </div>
     <div class="key wrap" id="legend"></div>
@@ -33,6 +43,7 @@
   <div class="sub" id="subs"></div>
 </main>
 
+<div id="countdown" hidden></div>
 <div id="modal" hidden><div class="panel" id="panel" role="dialog" aria-modal="true" aria-labelledby="qh"></div></div>
 
 <script type="module" src="js/game.js"></script>

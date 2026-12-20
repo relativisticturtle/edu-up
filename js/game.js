@@ -6,6 +6,7 @@
 // generators, UI language) comes from a content pack, see README.md.
 
 import {loadPack} from './packs.js';
+import {initMultiplayer} from './multiplayer.js';
 
 const $ = i => document.getElementById(i);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
@@ -38,9 +39,25 @@ const DEFAULT_STRINGS = {
   review: 'Questions to look at again', rightAnswer: 'Correct answer:',
   seeMap: 'Look at the map',
   loadFailed: 'Could not load the questions. Reload the page.',
+  // Start page and multiplayer
+  tabHome: 'Start',
+  solo: 'Single player', soloDesc: 'Climb on your own and pick up where you left off.',
+  multi: 'Multiplayer', multiDesc: 'Race up to 3 friends to the space station.',
+  yourName: 'Your name', createRoom: 'Create a room', orJoin: 'Or join a friend\'s room with its code:',
+  roomCode: 'Room code', join: 'Join', connecting: 'Connecting…',
+  notConfigured: 'Multiplayer is not set up on this site yet.',
+  errFull: 'That room is full (max 4 players).', errStarted: 'That game has already started.',
+  errMissing: 'There is no room with that code.', errConnect: 'Could not connect. Check the internet connection and try again.',
+  share: 'Share the code, or send this link:', copyLink: 'Copy link', copied: 'Copied!',
+  freeSeat: 'Free spot', you: 'you', ready: 'Ready', imReady: 'I\'m ready', notReady: 'Not ready after all', leave: 'Leave',
+  waitMore: 'Waiting for at least one more player…', waitReady: 'The game starts when everyone is ready.',
+  colorNames: ['Yellow', 'Red', 'Turquoise', 'Purple'],
+  go: 'Go!', waitOthers: 'Waiting for the others…', stillClimbing: 'still climbing',
+  timeUp: 'Time\'s up!', results: 'Results', reachedGoal: 'reached the space station',
+  toLobby: 'Back to the lobby', toStart: 'Back to start',
 };
 
-let P, T, Q, SUB, LOC, DEC;
+let P, T, Q, SUB, LOC, DEC, multiplayer;
 
 // ---------- Map ----------
 const R = 20, TOP = R + 1, ROWH = 128, PADB = 70, PADT = 90, H = PADB + PADT + TOP * ROWH;
@@ -81,13 +98,24 @@ function gen(seed) {
 }
 
 // ---------- Game state ----------
-let run, best = 0, openNum = '', LS_RUN, LS_BEST;
-function newRun() {
-  const seed = Math.floor(Math.random() * 1e9), m = gen(seed);
+// `run` is the climb on screen: the saved single-player run, or a multiplayer
+// run when `mp` (the multiplayer controller) is set.
+let run, best = 0, openNum = '', LS_RUN, LS_BEST, mp = null;
+function newRun(seed = Math.floor(Math.random() * 1e9)) {
+  const m = gen(seed);
   run = {seed, nodes: m.nodes, edges: m.edges, cur: 0, trav: [], lives: 1, score: 0, used: run ? run.used.slice(-60) : [], log: [], q: null, done: null};
   save();
 }
-function save() {try {localStorage.setItem(LS_RUN, JSON.stringify(run)); localStorage.setItem(LS_BEST, best)} catch (e) {}}
+function save() {
+  if (mp) {mp.publish(run); return}
+  try {localStorage.setItem(LS_RUN, JSON.stringify(run)); localStorage.setItem(LS_BEST, best)} catch (e) {}
+}
+function loadSolo() {
+  run = null;
+  try {const s = JSON.parse(localStorage.getItem(LS_RUN) || 'null'); if (s && s.nodes && s.edges && s.trav) run = s} catch (e) {}
+  if (!run || !run.nodes) newRun();
+}
+const finish = () => mp ? mp.finished(run) : openEnd();
 const node = id => run.nodes[id];
 const res = () => {const o = {}; run.log.forEach(l => o[l.nid] = l.ok); return o};
 const nexts = () => {const o = res(); return run.edges.filter(e => e[0] === run.cur && !(e[1] in o)).map(e => e[1])};
@@ -118,11 +146,11 @@ function pickQ(n) {
 }
 
 function move(id) {
-  if (run.q || run.done || id === run.cur) return;
+  if (run.q || run.done || id === run.cur || (mp && !mp.started())) return;
   if (safe().includes(id)) {run.cur = id; save(); render(); return}
   if (!nexts().includes(id)) return;
   const n = node(id), from = run.cur; run.cur = id;
-  if (n.row === TOP) {run.trav.push([from, id]); run.score += run.lives * 20; run.done = 'win'; best = Math.max(best, run.score); save(); render(); openEnd(); return}
+  if (n.row === TOP) {run.trav.push([from, id]); run.score += run.lives * 20; run.done = 'win'; if (!mp) best = Math.max(best, run.score); save(); render(); finish(); return}
   const q = pickQ(n); n.s = q.s; n.l = q.l;
   if (!q.gen) {run.used = run.used.filter(x => x !== q.id); run.used.push(q.id)}
   run.q = {nid: id, from, qid: q.id, g: q.gen ? q : null, perm: q.o && q.o.length === 4 ? shuf([0, 1, 2, 3]) : null, pick: null, ok: null, bonus: 0};
@@ -145,14 +173,14 @@ function cont() {
   if (!run.q.ok) run.cur = run.q.from;
   run.q = null;
   if (run.lives <= 0) run.done = 'lose'; else if (stuck()) run.done = 'stuck';
-  if (run.done) best = Math.max(best, run.score);
+  if (run.done && !mp) best = Math.max(best, run.score);
   save(); closeM(); render();
-  if (run.done) openEnd(); else focusMe();
+  if (run.done) finish(); else focusMe();
 }
 
 // ---------- Drawing ----------
 const heart = f=>`<svg viewBox="0 0 24 24"><path d="M12 21s-7.5-4.6-9.6-9.2C.9 8.4 3 4.5 6.7 4.5c2.2 0 3.6 1.2 4.3 2.4h2c.7-1.2 2.1-2.4 4.3-2.4 3.7 0 5.8 3.9 4.3 7.3C19.5 16.4 12 21 12 21z" fill="${f?'#e5383b':'none'}" stroke="${f?'#e5383b':'#8794a1'}" stroke-width="2.2"/></svg>`;
-const climber=`<svg viewBox="0 0 34 44"><ellipse cx="17" cy="41" rx="11" ry="3" fill="rgba(0,0,0,.3)"/><path d="M6 40 Q17 14 28 40Z" fill="#ffd23f" stroke="#1b1b1b" stroke-width="2"/><circle cx="17" cy="21" r="8" fill="#ffd23f" stroke="#1b1b1b" stroke-width="2"/><path d="M9 19 Q17 10 25 19Z" fill="#e5383b" stroke="#1b1b1b" stroke-width="1.5"/></svg>`;
+const climberSvg = (body = '#ffd23f', hat = '#e5383b') => `<svg viewBox="0 0 34 44"><ellipse cx="17" cy="41" rx="11" ry="3" fill="rgba(0,0,0,.3)"/><path d="M6 40 Q17 14 28 40Z" fill="${body}" stroke="#1b1b1b" stroke-width="2"/><circle cx="17" cy="21" r="8" fill="${body}" stroke="#1b1b1b" stroke-width="2"/><path d="M9 19 Q17 10 25 19Z" fill="${hat}" stroke="#1b1b1b" stroke-width="1.5"/></svg>`;
 const station=`<svg viewBox="0 0 70 70"><rect x="2" y="27" width="22" height="16" fill="#3b6fd8" stroke="#dfe7f5" stroke-width="2"/><rect x="46" y="27" width="22" height="16" fill="#3b6fd8" stroke="#dfe7f5" stroke-width="2"/><path d="M8 27v16M14 27v16M19 27v16M52 27v16M58 27v16M63 27v16" stroke="#9fb9ee" stroke-width="1"/><rect x="24" y="33" width="22" height="4" fill="#c9d1dc"/><rect x="28" y="20" width="14" height="30" rx="5" fill="#eef2f7" stroke="#8a96a6" stroke-width="2"/><circle cx="35" cy="30" r="3" fill="#ffd23f"/></svg>`;
 
 function scene(W){
@@ -212,7 +240,14 @@ function render() {
   }
   [0, 5.5, 11.5, 13.5, 16.5, TOP].forEach((r, i) => {if (r <= vis + .5) h += `<div class="zl" style="top:${yOf(r) + (r === 0 ? 40 : r === TOP ? -50 : 0)}px">${esc(T.landmarks[i])}</div>`});
   const me = node(run.cur);
-  h += `<div id="me" style="left:${me.x}%;top:${yOf(me.row)}px">${climber}</div>`;
+  // Other players: side by side when several stand on the same node (I stand in the middle).
+  const crowd = {[run.cur]: 1};
+  if (mp) for (const o of mp.others()) {
+    const n = node(o.node); if (!n) continue;
+    const k = crowd[o.node] = (crowd[o.node] || 0) + 1, off = (k % 2 ? -1 : 1) * Math.ceil((k - 1) / 2) * 22;
+    h += `<div class="other" style="left:calc(${n.x}% + ${off}px);top:${yOf(n.row)}px">${climberSvg(o.color, o.hat)}<small>${esc(o.name)}</small></div>`;
+  }
+  h += `<div id="me" style="left:${me.x}%;top:${yOf(me.row)}px">${mp ? climberSvg(mp.color, mp.hat) : climberSvg()}</div>`;
   $('layer').innerHTML = h;
   $('fog').style.height = Math.max(0, yOf(vis + .55)) + 'px';
   $('fog').hidden = vis >= TOP;
@@ -287,13 +322,26 @@ function renderOverview() {
   $('intro').innerHTML = ov.intro || '';
   $('subs').innerHTML = Object.entries(ov.sections || {}).map(([k, v]) => `<section style="--c:var(--${k});--t:var(--t${k})"><h2>${esc(SUB[k]?.name ?? k)}</h2>${v.areas.map(([h, li]) => `<h3>${esc(h)}</h3><ul>${li.map(x => `<li>${esc(x)}</li>`).join('')}</ul>`).join('')}${v.tip ? `<div class="tip"><strong>${esc(ov.tipLabel || '')}</strong> ${esc(v.tip)}</div>` : ''}</section>`).join('');
 }
+function showView(v) {
+  for (const [k, id] of [['home', 'vHome'], ['play', 'vPlay'], ['over', 'vOver'], ['lobby', 'vLobby']]) $(id).hidden = k !== v;
+  $('tHome').removeAttribute('aria-current'); $('tOver').removeAttribute('aria-current');
+  if (v === 'home') $('tHome').setAttribute('aria-current', 'page');
+  if (v === 'over') $('tOver').setAttribute('aria-current', 'page');
+  if (v !== 'play') closeM();
+}
+function showPlay() {
+  showView('play');
+  render(); if (run.q) openQ(); else if (run.done && $('modal').dataset.seen !== '1') finish(); requestAnimationFrame(() => focusMe(false));
+}
 function route() {
-  const o = location.hash === '#overview' && !!P.overview;
-  $('vPlay').hidden = o; $('vOver').hidden = !o;
-  $('tPlay').removeAttribute('aria-current'); $('tOver').removeAttribute('aria-current');
-  $(o ? 'tOver' : 'tPlay').setAttribute('aria-current', 'page');
-  if (!o) {render(); if (run.q) openQ(); else if (run.done && $('modal').dataset.seen !== '1') openEnd(); requestAnimationFrame(() => focusMe(false))}
-  else closeM();
+  const h = location.hash;
+  const multi = h.startsWith('#multi') || h.startsWith('#room');
+  if (!multi && multiplayer.active()) multiplayer.leave();
+  $('newRun').hidden = false; $('hTimer').hidden = true;
+  if (multi) multiplayer.open(h.startsWith('#room=') ? h.slice(6) : '');
+  else if (h === '#overview' && P.overview) showView('over');
+  else if (h === '#play') {if (!run || mp) {mp = null; loadSolo()} $('modal').dataset.seen = ''; showPlay()}
+  else showView('home');
 }
 
 // ---------- Events ----------
@@ -322,6 +370,7 @@ function bindEvents() {
   document.addEventListener('input', e => {if (e.target.id === 'nin') openNum = e.target.value});
   addEventListener('hashchange', route);
   new ResizeObserver(() => {if (!$('vPlay').hidden && run) render()}).observe($('world'));
+  multiplayer.bind();
 }
 
 // ---------- Start ----------
@@ -332,7 +381,9 @@ function applyPack(pack) {
   DEC = (1.5).toLocaleString(LOC).charAt(1);
   document.documentElement.lang = P.lang || 'en';
   document.title = T.title; $('title').textContent = T.title;
-  $('tPlay').textContent = T.tabPlay; $('tOver').textContent = T.tabOverview;
+  $('tHome').textContent = T.tabHome; $('tOver').textContent = T.tabOverview;
+  $('soloT').textContent = T.solo; $('soloD').textContent = T.soloDesc;
+  $('multiT').textContent = T.multi; $('multiD').textContent = T.multiDesc;
   $('hPoints').textContent = T.points; $('newRun').textContent = T.newRun;
   // Subject colours as CSS variables: --<id> for fills, --t<id> for text (light, dark).
   const css = Object.entries(SUB).map(([k, s]) => `--${k}:${s.color};--t${k}:light-dark(${(s.text || [s.color, s.color]).join(',')});`).join('');
@@ -346,8 +397,13 @@ async function start() {
   if (!pack) return;
   applyPack(pack);
   try {best = +localStorage.getItem(LS_BEST) || 0} catch (e) {}
-  try {const s = JSON.parse(localStorage.getItem(LS_RUN) || 'null'); if (s && s.nodes && s.edges && s.trav) run = s} catch (e) {}
-  if (!run || !run.nodes) newRun();
+  multiplayer = initMultiplayer({
+    $, esc, T: () => T, climberSvg, showView, showPlay, render, closeM, focusMe, fmtAlt, alt,
+    // Start a multiplayer climb on the shared map; ctl is the controller used by save/render/finish.
+    startRun(seed, ctl) {mp = ctl; run = null; newRun(seed); $('modal').dataset.seen = ''; $('newRun').hidden = true; $('hTimer').hidden = false; showPlay()},
+    endRun() {mp = null; run = null},
+    timeUp() {if (run && !run.done) {run.done = 'time'; run.q = null; closeM(); save(); render(); finish()}},
+  });
   renderOverview(); bindEvents(); route();
 }
 start();
