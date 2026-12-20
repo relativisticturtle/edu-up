@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Climb to Space</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Lexend:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<header><div class="wrap">
+<h1 id="title">Climb to Space</h1>
+<nav><a href="#play" id="tPlay">Climb</a><a href="#overview" id="tOver" hidden>Overview</a></nav>
+</div></header>
+
+<div id="vPlay">
+  <div class="hud">
+    <div class="wrap">
+      <div class="hearts" id="hearts"></div>
+      <div><b id="hScore">0</b><small class="pl" id="hPoints">points</small></div>
+      <div><b id="hAlt">0 m</b><small id="hZone"></small></div>
+      <button id="newRun">New expedition</button>
+    </div>
+    <div class="key wrap" id="legend"></div>
+  </div>
+  <div id="lock" class="wrap"></div>
+  <div id="world"><svg id="scene" aria-hidden="true"></svg><div id="fog"></div><div id="layer"></div></div>
+</div>
+
+<main class="ov wrap" id="vOver" hidden>
+  <div class="note" id="intro"></div>
+  <div class="sub" id="subs"></div>
+</main>
+
+<div id="modal" hidden><div class="panel" id="panel" role="dialog" aria-modal="true" aria-labelledby="qh"></div></div>
+
+<script type="module" src="js/game.js"></script>
+</body>
+</html>

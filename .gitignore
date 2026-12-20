@@ -1,0 +1,2 @@
+# Plain (unencrypted) packs built for local testing
+*.local.js
