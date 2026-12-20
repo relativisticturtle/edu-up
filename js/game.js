@@ -181,7 +181,7 @@ function answer(pick) {
 
 // Close an unanswered question: back to where we came from, no life lost, answer not shown.
 function skip() {
-  const st = run.q; if (!st || st.ok !== null) return;
+  const st = run.q; if (!mp || !st || st.ok !== null) return; // multiplayer only
   (run.held ||= {})[st.nid] = {qid: st.qid, g: st.g, perm: st.perm};
   run.cur = st.from; run.q = null;
   save(); closeM(); render(); focusMe();
@@ -297,7 +297,7 @@ function openQ() {
   }
   $('panel').style.setProperty('--c', `var(--${q.s})`); $('panel').style.setProperty('--t', `var(--t${q.s})`);
   const tags = [P.levels[q.l], q.f && T.understanding, q.gen && T.generated, n.h && T.heartQ, fmtAlt(alt(n.row))].filter(Boolean).join(' · ');
-  $('panel').innerHTML = `<span class="tag">${esc(SUB[q.s].name)}</span><span class="tag" style="color:var(--mut)">${esc(tags)}</span><h2 id="qh">${esc(q.q)}</h2>${body}${fb}${a ? '' : `<button class="x" id="skipQ" aria-label="${esc(T.close)}" title="${esc(T.close)}">✕</button>`}`;
+  $('panel').innerHTML = `<span class="tag">${esc(SUB[q.s].name)}</span><span class="tag" style="color:var(--mut)">${esc(tags)}</span><h2 id="qh">${esc(q.q)}</h2>${body}${fb}${a || !mp ? '' : `<button class="x" id="skipQ" aria-label="${esc(T.close)}" title="${esc(T.close)}">✕</button>`}`;
   $('modal').hidden = false;
   const touch = matchMedia('(pointer:coarse)').matches;
   const f = a ? $('cont') : ($('nin') ? (touch ? null : $('nin')) : $('panel').querySelector('[data-opt]'));
@@ -387,7 +387,7 @@ function bindEvents() {
     if (b.id !== 'newRun' && armed) {armed = false; $('newRun').textContent = T.newRun}
     if (b.id !== 'quit' && quitArmed) disarmQuit();
   });
-  document.addEventListener('keydown', e => {if (e.key === 'Escape' && run?.q && run.q.ok === null && !$('modal').hidden) skip()});
+  document.addEventListener('keydown', e => {if (e.key === 'Escape' && mp && run?.q && run.q.ok === null && !$('modal').hidden) skip()});
   document.addEventListener('submit', e => {
     if (e.target.id !== 'nf') return;
     e.preventDefault();
